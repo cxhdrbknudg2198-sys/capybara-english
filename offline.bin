@@ -1469,36 +1469,69 @@ async function discover(){
  for(const [uid,[file]] of Object.entries(PACKS))if(names.has(file))stored.add(uid);
 }
 const scanned=discover().catch(()=>{storageOK=false});
+const received=new Map(),retrying=new Set();
+let redrawTimer=0;
+function report(uid,bytes){
+ received.set(uid,bytes);
+ if(!redrawTimer)redrawTimer=setTimeout(()=>{redrawTimer=0;drawDownload()},100)
+}
+const audioValid=async(data,size,hash)=>data.byteLength===size&&btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',data))))===hash;
+async function receiveUnit(uid){
+ const [file,size,hash]=PACKS[uid];
+ for(let attempt=0;attempt<2;attempt++){
+  const controller=new AbortController();
+  let timer,canRetry=true;
+  const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),30000)};
+  try{
+   watch();
+   const r=await fetch(file,{signal:controller.signal,cache:attempt?'reload':'default'});
+   if(!r.ok){canRetry=r.status>=500||r.status===408;throw Error('audio '+r.status)}
+   let bytes;
+   if(r.body?.getReader){
+    const reader=r.body.getReader(),buf=new Uint8Array(size);
+    let n=0;
+    for(;;){
+     const {value,done}=await reader.read();
+     if(done)break;
+     watch();
+     if(n+value.length>size)throw Error('oversize');
+     buf.set(value,n);n+=value.length;
+     retrying.delete(uid);report(uid,n);
+    }
+    if(n!==size)throw Error('truncated');
+    bytes=buf.buffer
+   }else bytes=await r.arrayBuffer();
+   if(!await audioValid(bytes,size,hash))throw Error('integrity');
+   return bytes
+  }catch(error){
+   clearTimeout(timer);controller.abort();received.delete(uid);
+   if(attempt||!canRetry||navigator.onLine===false)throw error;
+   retrying.add(uid);drawDownload();
+   await new Promise(resolve=>setTimeout(resolve,950))
+  }finally{clearTimeout(timer)}
+ }
+}
 function loadUnit(uid){
  if(loaded.has(uid)&&stored.has(uid))return Promise.resolve();
  if(pending.has(uid))return pending.get(uid);
  const task=(async()=>{
   await scanned;
   const c=await audioCache,[file,size,hash]=PACKS[uid];
-  let r=c&&await c.match(file);
-  const cached=!!r;
-  if(!r){
-   stored.delete(uid);
-   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),75000);
-   try{
-    r=await fetch(file,{signal:abort.signal});
-    if(!r.ok)throw Error();
-    r=new Response(await r.arrayBuffer());
-   }finally{clearTimeout(timer)}
+  const cached=c&&await c.match(file);
+  let bytes=cached&&await cached.arrayBuffer();
+  if(bytes&&!await audioValid(bytes,size,hash)){
+   bytes=null;stored.delete(uid);await c.delete(file);
   }
-  const bytes=await r.arrayBuffer();
-  if(bytes.byteLength!==size||btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))))!==hash){
-   if(cached){stored.delete(uid);await c.delete(file)}
-   throw Error('integrity')
-  }
+  const saveToCache=!bytes;
+  if(!bytes){stored.delete(uid);bytes=await receiveUnit(uid)}
   Object.assign(VOICES,JSON.parse(new TextDecoder().decode(bytes)));
   loaded.add(uid);
-  if(!cached){
+  if(saveToCache){
    if(!c)return;
    await c.put(file,new Response(bytes,{headers:{'Content-Type':'application/json'}}));
   }
   stored.add(uid);
- })().finally(()=>{pending.delete(uid);drawDownload()});
+ })().finally(()=>{received.delete(uid);retrying.delete(uid);pending.delete(uid);drawDownload()});
  pending.set(uid,task);return task
 }
 function downloadSelection(){
@@ -1509,29 +1542,52 @@ function drawDownload(){
  const u=downloadSelection(),key=u.id.split('/')[0],units=BOOKS[key];
  const done=units.filter(x=>stored.has(x.id)),all=done.length===units.length;
  const sum=list=>list.reduce((a,x)=>a+PACKS[x.id][1],0);
- const total=sum(units),n=sum(done),busy=jobs.has(key);
+ const active=units.some(x=>retrying.has(x.id));
+ const total=sum(units),n=sum(done)+units.reduce((a,x)=>a+(stored.has(x.id)?0:received.get(x.id)||0),0),busy=jobs.has(key);
  const ready=all&&offlineShell;
  document.body.dataset.pwa=ready?'ready':'partial';
  box.classList.toggle('done',ready);
- const percent=all?100:Math.floor(100*n/total);
+ const percent=all?100:Math.min(99,Math.floor(100*n/total));
  box.querySelector('b').textContent=ready?'✓ 本册已可离线学习':label(key)+' · 英美发音';
  const button=box.querySelector('button');
  button.hidden=ready;button.style.display=ready?'none':'';
- button.disabled=busy||!storageOK;
- button.textContent=busy?'正在下载 '+percent+'%':all?'重新检查离线状态':done.length?'继续下载本册发音':'下载本册发音';
+ button.disabled=busy||!storageOK||!!(all&&checking);
+ button.textContent=busy?'正在下载 '+percent+'%':all?checking?'正在准备离线页面':'重新检查离线状态':done.length?'继续下载本册发音':'下载本册发音';
  box.querySelector('progress').value=percent;
  box.querySelector('small').textContent=done.length+' / '+units.length+' 个单元 · '+percent+'% · '+(n/1e6).toFixed(1)+' / '+(total/1e6).toFixed(1)+' MB（解压后）';
- box.querySelector('small:last-child').textContent=!storageOK?'本机无法保存，请用普通 Safari 窗口打开。':ready?'下次从同一入口打开即可，无需重复下载。':issues.get(key)|| (all?'发音已保存，正在检查离线页面。若未完成请联网重试。':busy?'请保持页面打开。中断后可继续下载剩余单元。':stored.has(u.id)?'当前单元已保存，点击可下载全册。':'先准备当前单元。建议在 Wi-Fi 下下载全册。');
+ const message=!storageOK?'本机无法保存，请用系统浏览器的普通窗口打开。':ready?'下次从同一入口打开即可，无需重复下载。':active?'网络波动，正在自动重试这个单元。':issues.get(key)|| (all?!navigator.serviceWorker?'此浏览器无法保存离线页面。请在 Safari 或 Chrome 的普通窗口打开。':checking?'发音已保存，正在准备离线页面。':'发音已保存，请联网重新检查离线页面。':busy?'请保持页面打开。中断后可继续下载剩余单元。':stored.has(u.id)?'当前单元已保存，点击可下载全册。':'先准备当前单元。建议在 Wi-Fi 下下载全册。');
+ const status=box.querySelector('small:last-child');
+ if(status.textContent!==message)status.textContent=message;
 }
-async function prepareShell(){
- if(!navigator.serviceWorker)return;
- try{
-  await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
-  await navigator.serviceWorker.ready;
-  const prefix='capybara-english:'+new URL('./',location.href).href+'|';
-  for(const k of await caches.keys())if(k.startsWith(prefix)&&await (await caches.open(k)).match(new URL('./',location.href).href))offlineShell=true;
- }catch{}
- drawDownload()
+let checking;
+async function shellAvailable(){
+ const base=new URL('./',location.href).href,prefix='capybara-english:'+base+'|';
+ if(!navigator.serviceWorker.controller&&!await navigator.serviceWorker.getRegistration().then(r=>r?.active))return false;
+ for(const k of await caches.keys())if(k.startsWith(prefix)&&await (await caches.open(k)).match(base))return true;
+ return false
+}
+function prepareShell(){
+ if(!navigator.serviceWorker||checking)return checking;
+ checking=(async()=>{
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+    const worker=reg.installing||reg.waiting;
+    if(worker&&!reg.active){
+     await new Promise(resolve=>{
+      const done=()=>{worker.removeEventListener('statechange',changed);clearTimeout(timer);resolve()};
+      const changed=()=>{if(['activated','redundant'].includes(worker.state))done()};
+      const timer=setTimeout(done,35000);
+      worker.addEventListener('statechange',changed);changed()
+     });
+    }
+   }catch{}
+   try{offlineShell=await shellAvailable()}catch{}
+   if(offlineShell||attempt||navigator.onLine===false)break;
+   await new Promise(resolve=>setTimeout(resolve,1300))
+  }
+ })().finally(()=>{checking=null;drawDownload()});
+ return checking
 }
 async function downloadBook(){
  const start=downloadSelection(),key=start.id.split('/')[0];
@@ -1550,8 +1606,12 @@ async function downloadBook(){
 function showDownloads(){
  if(!['home','setup','courses','unit'].includes(page))return;
  const box=document.createElement('section');box.id='downloads';
- box.innerHTML='<div class="line"><b></b><button type="button" class="primary"></button></div><progress aria-label="本册发音下载进度" max="100" value="0"></progress><small aria-live="polite"></small><small></small>';
- box.querySelector('button').onclick=downloadBook;
+ box.innerHTML='<div class="line"><b></b><button type="button" class="primary"></button></div><progress aria-label="本册发音下载进度" max="100" value="0"></progress><small></small><small role="status"></small>';
+ box.querySelector('button').onclick=()=>{
+  downloadBook();
+  const area=box.getBoundingClientRect();
+  if(area.bottom>innerHeight-76||area.top<55)box.scrollIntoView({block:'center'})
+ };
  if(page==='setup')($('lessonSelect')||$('unitSelect')).after(box);else if(page==='home')app.querySelector('.journey').after(box);else app.querySelector('main').prepend(box);
  drawDownload();
  const unit=downloadSelection(),key=unit.id.split('/')[0];
@@ -1561,6 +1621,9 @@ function showDownloads(){
   for(const x of BOOKS[key])if(stored.has(x.id)&&!loaded.has(x.id))loadUnit(x.id).catch(()=>{});
  })
 }
+navigator.serviceWorker?.addEventListener('controllerchange',async()=>{
+ try{offlineShell=await shellAvailable();drawDownload()}catch{}
+});
 scanned.then(drawDownload);
 prepareShell();
 
