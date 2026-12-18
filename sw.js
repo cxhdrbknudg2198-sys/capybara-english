@@ -1,7 +1,7 @@
 
 const scope=self.registration.scope;
-const prefix='capybara-english:'+scope+'|',key=prefix+'c8ac8afeeb3182b084dd';
-const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-yKyK/usxgrCE3cntuotuhz7ZXdct1CnwvjtGFRwqFEs="};
+const prefix='capybara-english:'+scope+'|',key=prefix+'cee149d2a26b14a0f0ce';
+const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-zuFJ0qJrFKDwzhHxTJwjHYNwBTru66VYkJEy/N6cRWE="};
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const bucket=await caches.open(key);
   try{
