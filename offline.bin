@@ -660,6 +660,9 @@ body[data-pwa=failed] #pwa::after{color:#a5401e}
 #downloads .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:15px}
 #downloads button{min-height:40px;font-size:14px;padding:8px 13px}
 #downloads button:active:not(:disabled){transform:none;background-color:#daf0ff;color:#163f87}
+.cueForOld{background:#f0f8ff;border:1px solid #cee0f6;border-radius:15px;padding:14px;margin:12px 0}
+.cueForOld h3{font-size:17px;margin:0 0 6px}
+.cueForOld .checkSite{color:#164798;font-weight:700}
 #downloads small{display:block;font-size:13px;line-height:1.6;color:inherit}
 #downloads progress{display:block;width:100%;height:9px;accent-color:#2171cb;margin:9px 0;border:0;border-radius:8px;overflow:hidden}
 #downloads progress::-webkit-progress-bar{background:#d7e6f6}
@@ -4013,7 +4016,7 @@ function entryHelp(){
  if(!isCoachWeb)return '<p class="small">旧设备上打开「家庭档案」，点「导出全家」，再到这里选文件导入。</p>';
  const links=courseSites.map(([name,u],i)=>siteNumber===i?'':`<a class="checkSite" target="_blank" rel="noopener noreferrer" href="${u}find.html">去${name}查找 ${ico('next',17)}</a>`).join('');
  return `<section class="checkElsewhere"><h2>找找另一个入口</h2><p>用原来那台手机的 Safari 普通窗口打开。主站、备用站、微信和主屏幕图标可能各存一份。看到熟悉的档案，就在那边点「继续学习」。</p>
- ${links}<p class="small">如果之前用的是其他链接，请从 Safari 历史记录找回原网址。别删除旧图标或清理网站数据。</p></section>`
+ ${oldHomeHelp()}${links}<p class="small">如果之前用的是其他链接，请从 Safari 历史记录找回原网址。别删除旧图标或清理网站数据。</p></section>`
 }
 function decodeCopy(raw){
  try{
@@ -4753,15 +4756,28 @@ function leaveFinder(){
 function syncHomeAddress(){
  if(returningHome()&&(offlineShell||!navigator.serviceWorker?.controller))leaveFinder();
 }
+function oldHomeHelp(){
+ if(siteNumber!==1)return '';
+ return `<section class="cueForOld"><h3>原来用主站，现在打不开？</h3>
+ <p>在原来那台手机的 Safari 普通窗口试试原首页。保存过离线页面，网站暂停时也可能打开。点右上角的头像，进「家庭档案」导出全家，再回来选择备份文件。</p>
+ <a class="checkSite" href="${courseSites[0][1]}" target="_blank" rel="noopener noreferrer">打开主站原首页 ${ico('next',17)}</a>
+ <p class="small">如果仍打不开，请保留网站数据，等原站可用再试。你也可以在「文件」里搜索“卡皮巴拉”。</p></section>`
+}
 let checking;
 async function shellAvailable(){
  const base=new URL('./',location.href).href,prefix='capybara-english:'+base+'|';
  const reg=await navigator.serviceWorker.getRegistration();
  if(reg?.active?.state!=='activated')return false;
- const keys=(await caches.keys()).filter(k=>k.startsWith(prefix));
- if(keys.length!==1)return false;
- const response=await (await caches.open(keys[0])).match(base);
- return response?.headers.get('X-Capybara-Home')==='1.5'
+ // An earlier reader could reopen a retired empty cache during activation.
+ // Never create caches when reading or treat an empty one as an old homepage.
+ let ready=false;
+ for(const k of await caches.keys())if(k.startsWith(prefix)){
+  const response=await caches.match(base,{cacheName:k,ignoreVary:true});
+  if(!response)continue;
+  if(response.headers.get('X-Capybara-Home')!=='1.5')return false;
+  ready=true
+ }
+ return ready
 }
 function prepareShell(){
  if(!navigator.serviceWorker||checking)return checking;
