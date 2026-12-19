@@ -659,6 +659,7 @@ body[data-pwa=failed] #pwa::after{color:#a5401e}
 #downloads.done{background:#e9f8ef;border-color:#b9e6ce;color:#116144}
 #downloads .line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:15px}
 #downloads button{min-height:40px;font-size:14px;padding:8px 13px}
+#downloads button:active:not(:disabled){transform:none;background-color:#daf0ff;color:#163f87}
 #downloads small{display:block;font-size:13px;line-height:1.6;color:inherit}
 #downloads progress{display:block;width:100%;height:9px;accent-color:#2171cb;margin:9px 0;border:0;border-radius:8px;overflow:hidden}
 #downloads progress::-webkit-progress-bar{background:#d7e6f6}
@@ -3002,11 +3003,11 @@ function coachRefresh(){
  if(!coachPainter)coachPainter=setTimeout(()=>{
   coachPainter=0;
   const box=$('speechDL');
-  if(box)box.innerHTML=coachDL(box.dataset.book);
+  if(box)updateSpeechPanel(box,coachDL(box.dataset.book));
   const current=$('voiceLoad');
   if(current){
    if(coachReady()&&(coachEnhanced()||!current.dataset.extra))drawCoach();
-   else current.innerHTML=coachDL(s.b,true);
+   else updateSpeechPanel(current,coachDL(s.b,true));
   }
  },100)
 }
@@ -3027,7 +3028,7 @@ function coachDL(b,small=false){
 function mountCoachDL(box,b){
  if(!isCoachWeb)return;
  const pane=document.createElement('div');pane.id='speechDL';pane.dataset.book=b;
- pane.innerHTML=coachDL(b);box.append(pane);
+ updateSpeechPanel(pane,coachDL(b));box.append(pane);
  scanned.then(coachRefresh);
 }
 async function packet(k){
@@ -4705,6 +4706,17 @@ function downloadSelection(){
  return page==='setup'?BOOKS[bookKey(draft.g,draft.tm,draft.c)][draft.idx]:cur()
 }
 const fullBook=key=>[...BOOKS[key],{id:key+'/talk'}];
+// Replacing a pressed button or its text node can suppress the native click.
+// Preserve both through identical progress callbacks, including on WebKit.
+const speechPanelHTML=new WeakMap();
+function updateSpeechPanel(box,html){
+ if(speechPanelHTML.get(box)===html)return;
+ if(!speechPanelHTML.has(box)&&box.firstChild){
+  const next=document.createElement('div');next.innerHTML=html;
+  if(next.innerHTML===box.innerHTML){speechPanelHTML.set(box,html);return}
+ }
+ box.innerHTML=html;speechPanelHTML.set(box,html)
+}
 function drawDownload(){
  coachRefresh();
  talkMeter();
@@ -4722,7 +4734,8 @@ function drawDownload(){
  const button=box.querySelector('button');
  button.hidden=ready;button.style.display=ready?'none':'';
  button.disabled=busy||!storageOK||!!(all&&checking);
- button.textContent=busy?'正在下载 '+percent+'%':all?checking?'正在准备离线页面':'重新检查离线状态':done.length?'继续下载本册发音':'下载本册发音';
+ const text=busy?'正在下载 '+percent+'%':all?checking?'正在准备离线页面':'重新检查离线状态':done.length?'继续下载本册发音':'下载本册发音';
+ if(button.textContent!==text)button.textContent=text;
  box.querySelector('progress').value=percent;
  box.querySelector('small').textContent=ready?BOOKS[key].length+' / '+BOOKS[key].length+' 单元 · 含情景 · 100% · '+(total/1e6).toFixed(1)+' MB':done.filter(x=>x.id!==key+'/talk').length+' / '+BOOKS[key].length+' 单元 · 情景'+(stored.has(key+'/talk')?'已存':'待存')+' · '+percent+'% · '+(n/1e6).toFixed(1)+' / '+(total/1e6).toFixed(1)+' MB（解压后）';
  const message=!storageOK?'本机无法保存，请用系统浏览器的普通窗口打开。':ready?'下次从同一入口打开即可，无需重复下载。':active?'网络波动，正在自动重试这个单元。':issues.get(key)|| (all?!navigator.serviceWorker?'此浏览器无法保存离线页面。请在 Safari 或 Chrome 的普通窗口打开。':checking?'发音已保存，正在准备离线页面。':'发音已保存，请联网重新检查离线页面。':busy?'请保持页面打开。中断后可继续下载剩余单元。':stored.has(u.id)?'当前单元已保存，点击可下载全册。':'先准备当前单元。建议在 Wi-Fi 下下载全册。');
