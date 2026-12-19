@@ -3973,7 +3973,7 @@ const siteNumber=courseSites.findIndex(([,url])=>new URL('./',location.href).hre
 const entryName=()=>!isCoachWeb?COACH.mode==='android'?'安卓应用':'电脑离线版':
  (siteNumber<0?'当前网址':courseSites[siteNumber][0])+
  ((navigator.standalone||matchMedia('(display-mode: standalone)').matches)?' · 主屏幕':' · 浏览器');
-const directFinder=()=>isCoachWeb&&/\/find(?:\.html)?$/.test(location.pathname);
+const directFinder=()=>isCoachWeb&&!returningHome()&&/\/find(?:\.html)?$/.test(location.pathname);
 let records=[],candidate=null,readingCopies=false,rescueBack='home',rescueTurn=0,importing=false,launchMissing=false;
 function studyNumbers(t){
  const keys=Object.keys(t.history).filter(id=>!t.history[id].seenOnly);
@@ -4076,7 +4076,7 @@ async function shareProgress(){
  }catch(e){if(e.name!=='AbortError')msg('可以点「导出全家」保存备份。')}
 }
 function escapeFinder(){
- if(directFinder()){try{history.replaceState(null,'',new URL('./',location.href))}catch{}}
+ if(directFinder())leaveFinder()
 }
 function rescueHead(back,title){
  return `<div class="between findTop">${btn(back,ico('back',18)+' 返回','plain')}<span>${entryName()}</span></div>
@@ -4729,12 +4729,26 @@ function drawDownload(){
  const status=box.querySelector('small[role="status"]');
  if(status.textContent!==message)status.textContent=message;
 }
+// A 1.4 worker still serves its own cached home during a slow upgrade.
+// Its fetch handler ignores find.html, so keep this route refreshable until
+// the new offline copy is verifiably active. Never reload an open exercise.
+const returningHome=()=>/\/find(?:\.html)?$/.test(location.pathname)&&new URLSearchParams(location.search).get('learn')==='1';
+function leaveFinder(){
+ const pending=navigator.serviceWorker?.controller&&!offlineShell;
+ try{history.replaceState(null,'',new URL(pending?'?learn=1':'./',location.href))}catch{}
+}
+function syncHomeAddress(){
+ if(returningHome()&&(offlineShell||!navigator.serviceWorker?.controller))leaveFinder();
+}
 let checking;
 async function shellAvailable(){
  const base=new URL('./',location.href).href,prefix='capybara-english:'+base+'|';
- if(!navigator.serviceWorker.controller&&!await navigator.serviceWorker.getRegistration().then(r=>r?.active))return false;
- for(const k of await caches.keys())if(k.startsWith(prefix)&&await (await caches.open(k)).match(base))return true;
- return false
+ const reg=await navigator.serviceWorker.getRegistration();
+ if(reg?.active?.state!=='activated')return false;
+ const keys=(await caches.keys()).filter(k=>k.startsWith(prefix));
+ if(keys.length!==1)return false;
+ const response=await (await caches.open(keys[0])).match(base);
+ return response?.headers.get('X-Capybara-Home')==='1.5'
 }
 function prepareShell(){
  if(!navigator.serviceWorker||checking)return checking;
@@ -4742,8 +4756,8 @@ function prepareShell(){
   for(let attempt=0;attempt<2;attempt++){
    try{
     const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
-    const worker=reg.installing||reg.waiting;
-    if(worker&&!reg.active){
+    const worker=reg.installing||reg.waiting||(reg.active?.state==='activating'?reg.active:null);
+    if(worker){
      await new Promise(resolve=>{
       const done=()=>{worker.removeEventListener('statechange',changed);clearTimeout(timer);resolve()};
       const changed=()=>{if(['activated','redundant'].includes(worker.state))done()};
@@ -4756,7 +4770,7 @@ function prepareShell(){
    if(offlineShell||attempt||navigator.onLine===false)break;
    await new Promise(resolve=>setTimeout(resolve,1300))
   }
- })().finally(()=>{checking=null;drawDownload()});
+ })().finally(()=>{checking=null;syncHomeAddress();drawDownload()});
  return checking
 }
 async function downloadBook(){
@@ -4796,9 +4810,15 @@ function showDownloads(){
   if(page!=='setup'&&navigator.onLine!==false&&BOOKS[key].every(x=>stored.has(x.id))&&!stored.has(key+'/talk')&&!jobs.has(key))downloadBook();
  })
 }
-navigator.serviceWorker?.addEventListener('controllerchange',async()=>{
- try{offlineShell=await shellAvailable();drawDownload()}catch{}
-});
+async function onHomeChange(){
+ try{
+  const worker=navigator.serviceWorker.controller;
+  if(worker?.state==='activating')worker.addEventListener('statechange',onHomeChange,{once:true});
+  offlineShell=await shellAvailable();syncHomeAddress();drawDownload()
+ }catch{}
+}
+navigator.serviceWorker?.addEventListener('controllerchange',onHomeChange);
+if(returningHome())onHomeChange();
 scanned.then(drawDownload);
 prepareShell();
 
