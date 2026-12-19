@@ -1,7 +1,7 @@
 
 const scope=self.registration.scope;
-const prefix='capybara-english:'+scope+'|',key=prefix+'3e4c4bdb443c3279c5ff';
-const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-PkxL20Q8MnnF/w56/+qmP7IhUCUL34yp5ry4ChJS0NI="};
+const prefix='capybara-english:'+scope+'|',key=prefix+'60aef5803c71f309090a';
+const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-YK71gDxx8wkJCmZCljydn1e6DhagKifJzUelPMmeVNc="};
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const bucket=await caches.open(key);
   try{
@@ -29,7 +29,7 @@ self.addEventListener('fetch',event=>{
   if(url.origin!==self.location.origin)return;
   const path=url.origin+url.pathname;
   // Cache the canonical directory URL. Some hosts redirect /index.html to /.
-  const name=path===scope+'index.html'?'':Object.keys(files).find(file=>path===scope+file);
+  const name=[scope+'index.html',scope+'find',scope+'find.html'].includes(path)?'':Object.keys(files).find(file=>path===scope+file);
   if(name===undefined)return;
   event.respondWith((async()=>{
     const cached=await caches.match(scope+name,{cacheName:key,ignoreVary:true});
