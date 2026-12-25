@@ -1,7 +1,7 @@
 
 const scope=self.registration.scope;
-const prefix='capybara-english:'+scope+'|',key=prefix+'292b957eebe66c5d2763';
-const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-KSuVfuvmbF0nYxI8a7CvrgCZVhKwsU9nK35cl4HJwXU="};
+const prefix='capybara-english:'+scope+'|',key=prefix+'11daa1c81994adf70fbc';
+const files={"icon-192.png": "sha256-e4qX44ztc/KfONIoMqBjbvovXaqt7nismdKwQSapUrk=", "icon-512.png": "sha256-dMbipqaLiXnc6BSY1bHH9ewFv2Xxbt9pr2VdBGM0cIY=", "manifest.webmanifest": "sha256-KDTtwqEpEZFkMyqk1i8MiAAO2F8S5NDpMHLdMJADeLo=", "": "sha256-EdqhyBmUrfcPvJohzowNH+rQi+v+a7L78L9RFChAqEY="};
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const bucket=await caches.open(key);
   try{
@@ -10,7 +10,7 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
     }));
     const html=await fetch(requests.pop());
     if(!html.ok)throw Error();
-    await bucket.put(scope,new Response(await html.arrayBuffer(),{headers:{'Content-Type':'text/html; charset=utf-8','X-Capybara-Home':'1.5'}}));
+    await bucket.put(scope,new Response(await html.arrayBuffer(),{headers:{'Content-Type':'text/html; charset=utf-8','X-Capybara-Home':'1.6'}}));
     await bucket.addAll(requests);
   }catch(error){
     await caches.delete(key);
